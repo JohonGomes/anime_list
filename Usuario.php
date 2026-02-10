@@ -52,11 +52,10 @@ class Usuario
     {
         return $this->senha;
     }
-    public function setSenha($senha)
-    {
-        // Importante: Aqui vamos criptografar a senha antes de guardar na variavel
-        // O PASSWORD_DEFAULT gera um hash seguro
-        $this->senha = password_hash($senha, PASSWORD_DEFAULT);
+
+public function setSenha($senha) {
+        // CORREÇÃO: Não criptografamos aqui. Guardamos a senha "pura".
+        $this->senha = $senha;
     }
 
     public function getCidade()
@@ -79,32 +78,64 @@ class Usuario
 
     // --- AQUI ENTRARÁ O MÉTODO CADASTRAR ---
     // --- MÉTODO CADASTRAR ---
-    public function cadastrar()
-    {
-        // 1. A Query SQL
-        // Usamos :nome, :email, etc. como "apelidos" (placeholders) para os valores.
-        // Isso é CRUCIAL para segurança contra hackers (SQL Injection).
+public function cadastrar() {
         $query = "INSERT INTO " . $this->table_name . " 
                   (nome, email, senha, cidade, dt_nascimento) 
                   VALUES 
                   (:nome, :email, :senha, :cidade, :dt_nascimento)";
 
-        // 2. Preparar a conexão
         $stmt = $this->conn->prepare($query);
 
-        // 3. Vincular (Bind) os parâmetros
-        // Aqui dizemos: "Onde tem :nome no SQL, coloque o valor de $this->nome"
+        // CORREÇÃO: Criptografamos a senha AQUI, criando uma variável nova só para o banco
+        $senha_criptografada = password_hash($this->senha, PASSWORD_DEFAULT);
+
         $stmt->bindParam(":nome", $this->nome);
         $stmt->bindParam(":email", $this->email);
-        $stmt->bindParam(":senha", $this->senha);
+        
+        // Usamos a variável criptografada no bindParam
+        $stmt->bindParam(":senha", $senha_criptografada);
+        
         $stmt->bindParam(":cidade", $this->cidade);
         $stmt->bindParam(":dt_nascimento", $this->dt_nascimento);
 
-        // 4. Executar e verificar se deu certo
-        if ($stmt->execute()) {
-            return true; // Sucesso!
+        if($stmt->execute()) {
+            return true;
         } else {
-            return false; // Deu erro
+            return false;
         }
+    }
+
+    // --- MÉTODO LOGAR ---
+    public function logar() {
+        // 1. A Query: Buscamos id, nome e senha baseados no email
+        $query = "SELECT id, nome, senha FROM " . $this->table_name . " WHERE email = :email LIMIT 1";
+
+        $stmt = $this->conn->prepare($query);
+        
+        // Limpa e vincula o email
+        $this->email = htmlspecialchars(strip_tags($this->email));
+        $stmt->bindParam(":email", $this->email);
+        
+        $stmt->execute();
+
+        // 2. Se encontrou 1 linha, verifica a senha
+        if($stmt->rowCount() > 0) {
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            
+            // Pega o hash que veio do banco
+            $hash_do_banco = $row['senha'];
+
+            // 3. Compara a senha digitada ($this->senha) com o hash
+            if(password_verify($this->senha, $hash_do_banco)) {
+                // Senha correta!
+                // Vamos preencher o objeto com os dados que voltaram do banco
+                $this->id = $row['id'];
+                $this->nome = $row['nome'];
+                return true;
+            }
+        }
+        
+        // Se chegou aqui, ou email não existe ou senha está errada
+        return false;
     }
 }
